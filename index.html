@@ -832,6 +832,89 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'){closeDw();$
 if(DATA)render();
 })();
 /* ===== END DASHBOARD UPGRADE ===== */
+/* ===== NEW TABS: Today, Stock Analyser, MF Analyser =====
+   Paste this whole block directly ABOVE the line:   setInterval(status,30000);
+   It replaces the History, Risk & What-if and Data Checks tabs. Nothing else changes. */
+(function(){
+TABS=[['overview','Overview'],['today','Today'],['explore','Explore & Holdings'],['stocks','Stocks'],['funds','Mutual Funds'],['stockan','Stock Analyser'],['mfan','MF Analyser'],['fdcash','FD & Cash'],['ppf','PPF']];
+var SA=[{k:'symbol',h:'Symbol'},{k:'type',h:'Type'},{k:'holders',h:'Owners',t:'qty'},{k:'qty',h:'Qty',t:'qty'},{k:'avg',h:'Avg price',t:'price'},{k:'ltp',h:'LTP',t:'price'},{k:'dayPct',h:'Day %',t:'pct2',f:'dayPct'},{k:'day',h:'Day ₹',t:'gain',s:1},{k:'invested',h:'Invested',t:'money',s:1},{k:'current',h:'Current',t:'money',s:1},{k:'gain',h:'Gain',t:'gain',s:1},{k:'ret',h:'Return',t:'pct',f:'ret'},{k:'share',h:'Share',t:'pct'},{k:'flag',h:'Flag'}];
+var MA=[{k:'scheme',h:'Scheme',c:'tr'},{k:'category',h:'Category'},{k:'holders',h:'Owners',t:'qty'},{k:'units',h:'Units',t:'qty'},{k:'nav',h:'NAV',t:'price'},{k:'dayPct',h:'Day %',t:'pct2',f:'dayPct'},{k:'day',h:'Day ₹',t:'gain',s:1},{k:'invested',h:'Invested',t:'money',s:1},{k:'current',h:'Current',t:'money',s:1},{k:'gain',h:'Gain',t:'gain',s:1},{k:'ret',h:'Return',t:'pct',f:'ret'},{k:'share',h:'Share',t:'pct'},{k:'flag',h:'Flag'}];
+function hbar(id,labels,vals,colors){mkc(id,{type:'bar',data:{labels:labels,datasets:[{data:vals,backgroundColor:colors}]},options:{indexAxis:'y',scales:{x:ax(),y:ay()},plugins:{legend:{display:false},tooltip:tip(function(c){return' '+sh(c.parsed.x)})}}})}
+function pn(v){return v>=0?css('--pos'):css('--neg')}
+
+/* ---- Today ---- */
+function vToday(){
+  var R=rows(),t=tot(R),base=t.net-t.day,S=stockRows(),M=fundRows(),sd=sum(S,'day'),md=sum(M,'day'),open=isOpen();
+  var mvs=function(a){var G={};a.forEach(function(r){var k=r.symbol||r.scheme,g=G[k]||(G[k]={k:k,day:0,cur:0});g.day+=r.day;g.cur+=r.current});return Object.keys(G).map(function(k){return G[k]}).filter(function(g){return g.day})};
+  var A=mvs(S).concat(mvs(M)),up=A.filter(function(g){return g.day>0}).sort(function(a,b){return b.day-a.day}).slice(0,6),dn=A.filter(function(g){return g.day<0}).sort(function(a,b){return a.day-b.day}).slice(0,6);
+  var row=function(g){return'<div class="mv"><span>'+esc(g.k.slice(0,32))+' <span class="muted">'+sp(g.cur-g.day>0?g.day/(g.cur-g.day):0,2)+'</span></span><span class="'+cl(g.day)+'">'+sg(g.day,sh)+'</span></div>'};
+  var G=group(R,'o'),os=Object.keys(G).sort(function(a,b){return G[b].day-G[a].day});
+  $('main').innerHTML='<div class="kpis">'+kpi('Net worth today','<span class="'+cl(t.day)+'">'+sg(t.day,sh)+'</span>',chg(t.day,base))+
+    kpi('Stocks & ETFs','<span class="'+cl(sd)+'">'+sg(sd,sh)+'</span>',S.filter(function(r){return r.state==='live'}).length+' of '+S.length+' lines priced')+
+    kpi('Mutual funds','<span class="'+cl(md)+'">'+sg(md,sh)+'</span>','moves after AMFI publishes NAVs (~11 pm)')+
+    kpi('Market',open?'Open':'Closed',open?'live prices':'showing the last session')+'</div>'+
+    '<div class="g2">'+box('c1','Today by owner')+'<div class="card"><h2>Gainers</h2>'+(up.map(row).join('')||'<span class="muted">–</span>')+'<h2 style="margin-top:16px">Losers</h2>'+(dn.map(row).join('')||'<span class="muted">–</span>')+'</div></div>';
+  hbar('c1',os,os.map(function(o){return G[o].day}),os.map(function(o){return pn(G[o].day)}));
+}
+
+/* ---- Stock Analyser ---- */
+function aggS(){
+  var G={};
+  stockRows().forEach(function(r){var g=G[r.symbol]||(G[r.symbol]={symbol:r.symbol,type:r.type||'Equity',qty:0,invested:0,current:0,day:0,own:{},ltp:r.ltp,state:r.state});
+    g.qty+=r.qty;g.invested+=r.invested;g.current+=r.current;g.day+=r.day;g.own[r.owner]=1;if(r.state==='none')g.state='none'});
+  var L=Object.keys(G).map(function(k){return G[k]}),T=sum(L,'current');
+  L.forEach(function(g){g.holders=Object.keys(g.own).length;g.avg=g.qty?g.invested/g.qty:0;g.gain=g.current-g.invested;g.ret=g.invested>0?g.gain/g.invested:0;
+    g.dayPct=g.current-g.day>0?g.day/(g.current-g.day):0;g.share=T?g.current/T:0;
+    g.flag=g.state==='none'?'No price':g.ret<=-.2?'Deep loss':g.share>=.1?'Oversized':g.ret>=1?'Big gain':''});
+  return L;
+}
+function vStockAn(){
+  var R=aggS();DD={cols:SA,rows:R};
+  var cur=sum(R,'current'),inv=sum(R,'invested'),P_=R.filter(function(g){return g.invested>0&&g.current>0}),win=P_.filter(function(g){return g.gain>=0}).length;
+  var byV=R.slice().sort(function(a,b){return b.current-a.current}),top5=sum(byV.slice(0,5),'current'),flagged=R.filter(function(g){return g.flag==='Deep loss'||g.flag==='Oversized'||g.flag==='No price'}).length;
+  var byR=P_.slice().sort(function(a,b){return b.ret-a.ret}),pick=byR.slice(0,6).concat(byR.slice(-6).filter(function(g){return byR.indexOf(g)>=6}));
+  detailShell(kpi('Stock value',sh(cur),chg(cur-inv,inv))+kpi('Holdings',R.length,win+' in profit · '+(P_.length-win)+' in loss')+
+    kpi('Top 5 share',pc(cur?top5/cur:0),'of stock value')+kpi('Needs a look',flagged,'deep loss, oversized or no price'),
+    '<div class="g2" style="margin-bottom:12px">'+box('c1','Top 10 by value')+box('c2','Best & worst returns')+'</div>','Same stock across accounts is combined. Flags: loss of 20%+, 10%+ of stocks, gain of 100%+.');
+  hbar('c1',byV.slice(0,10).map(function(g){return g.symbol}),byV.slice(0,10).map(function(g){return g.current}),css('--c-stocks'));
+  mkc('c2',{type:'bar',data:{labels:pick.map(function(g){return g.symbol}),datasets:[{data:pick.map(function(g){return g.ret*100}),backgroundColor:pick.map(function(g){return pn(g.ret)})}]},
+    options:{indexAxis:'y',scales:{x:{grid:{color:css('--line')},ticks:{color:css('--muted'),callback:function(v){return v+'%'}}},y:ay()},plugins:{legend:{display:false},tooltip:tip(function(c){return' '+c.parsed.x.toFixed(1)+'%'})}}});
+}
+
+/* ---- MF Analyser ---- */
+function aggM(){
+  var G={};
+  fundRows().forEach(function(r){
+    var k=r.scheme.toLowerCase().replace(/&/g,' and ').replace(/(mid|small|flexi|multi|large)[\s-]*cap/g,'$1cap').replace(/\b(fund|reg|regular|plan|gr|growth|direct|option|g)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim();
+    var g=G[k]||(G[k]={key:k,scheme:r.scheme,category:r.category||'Uncategorised',units:0,invested:0,current:0,day:0,own:{},nav:r.nav||0,state:r.state});
+    g.units+=r.units||0;g.invested+=r.invested;g.current+=r.current;g.day+=r.day;g.own[r.owner]=1;if(r.state==='nocode'||r.state==='nounits')g.state=r.state});
+  var L=Object.keys(G).map(function(k){return G[k]}),T=sum(L,'current'),cc={};
+  L.forEach(function(g){cc[g.category]=(cc[g.category]||0)+1});
+  L.forEach(function(g){g.holders=Object.keys(g.own).length;g.gain=g.current-g.invested;g.ret=g.invested>0?g.gain/g.invested:0;g.share=T?g.current/T:0;
+    g.dayPct=g.current-g.day>0?g.day/(g.current-g.day):0;
+    g.flag=(g.state==='nocode'||g.state==='nounits')?'No NAV':g.ret<0?'Below cost':cc[g.category]>=3?'Overlap x'+cc[g.category]:g.ret>=.5?'Big gain':''});
+  return L;
+}
+function vMfAn(){
+  var R=aggM();DD={cols:MA,rows:R};
+  var cur=sum(R,'current'),inv=sum(R,'invested'),C={},H={};
+  R.forEach(function(x){C[x.category]=(C[x.category]||0)+x.current;var a=x.key.split(' ')[0];a=a.length<=4?a.toUpperCase():a.charAt(0).toUpperCase()+a.slice(1);H[a]=(H[a]||0)+x.current});
+  var cs=Object.keys(C).sort(function(a,b){return C[b]-C[a]}),hs=Object.keys(H).sort(function(a,b){return H[b]-H[a]});
+  var ov=cs.filter(function(c){return R.filter(function(x){return x.category===c}).length>=3}).length;
+  detailShell(kpi('Fund value',sh(cur),chg(cur-inv,inv))+kpi('Schemes',R.length,hs.length+' fund houses')+
+    kpi('Overlap',ov,'categories with 3 or more schemes')+kpi('Below cost',R.filter(function(x){return x.ret<0&&x.invested>0}).length,'schemes with a loss'),
+    '<div class="g2" style="margin-bottom:12px">'+box('c1','By category')+box('c2','By fund house')+'</div>','Same scheme across folios is combined. Overlap means 3+ schemes in one category.');
+  hbar('c1',cs.slice(0,10),cs.slice(0,10).map(function(c){return C[c]}),css('--c-mf'));
+  hbar('c2',hs.slice(0,10),hs.slice(0,10).map(function(h){return H[h]}),css('--c-fd'));
+}
+
+V.today=vToday;V.stockan=vStockAn;V.mfan=vMfAn;V.history=vToday;V.risk=vStockAn;V.checks=vMfAn;
+var _r2=render;
+render=function(){_r2();var j=document.querySelector('.jump');
+  if(j)[].forEach.call(j.children,function(b){if(b.dataset.t==='history'){b.dataset.t='today';b.textContent='Today →'}else if(b.dataset.t==='risk'){b.dataset.t='stockan';b.textContent='Analyser →'}})};
+if(DATA)render();
+})();
+/* ===== END NEW TABS ===== */
 setInterval(status,30000);
 })();
 </script></body></html>
